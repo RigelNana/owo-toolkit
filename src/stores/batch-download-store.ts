@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { BeatmapSetSummary, BatchProgressEvent } from "@/lib/types";
-import { searchBeatmaps, batchDownload, cancelBatchDownload } from "@/hooks/use-tauri";
+import { searchBeatmaps, batchDownload, cancelBatchDownload, loadSettings } from "@/hooks/use-tauri";
 import { DEFAULT_PAGE_SIZE, DEFAULT_CONCURRENCY } from "@/lib/constants";
 
 type BatchPhase = "idle" | "fetching" | "downloading" | "completed" | "cancelled";
@@ -64,7 +64,18 @@ export const useBatchDownloadStore = create<BatchDownloadState>((set, get) => ({
   },
 
   startBatch: async () => {
-    const { mode, status, beforeDate, downloadDir, concurrency } = get();
+    let { mode, status, beforeDate, downloadDir, concurrency } = get();
+
+    // If no downloadDir set locally, try loading from saved settings
+    if (!downloadDir) {
+      try {
+        const saved = await loadSettings();
+        if (saved.downloadDir) {
+          downloadDir = saved.downloadDir;
+          set({ downloadDir });
+        }
+      } catch { /* ignore */ }
+    }
 
     if (!downloadDir) {
       set({ error: "请先在设置中选择下载目录" });

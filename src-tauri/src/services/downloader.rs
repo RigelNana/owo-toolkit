@@ -27,7 +27,7 @@ pub async fn download_beatmap<R: tauri::Runtime>(
     let client = Client::builder()
         .timeout(Duration::from_secs(300))
         .user_agent(USER_AGENT)
-        .redirect(reqwest::redirect::Policy::limited(10))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("创建下载客户端失败: {}", e))?;
 
@@ -73,12 +73,34 @@ async fn try_download<R: tauri::Runtime>(
     use futures::StreamExt;
     use tokio::io::AsyncWriteExt;
 
+    // First request — may return 302
     let response = client
         .get(url)
         .header("Referer", REFERER)
         .send()
         .await
         .map_err(|e| format!("请求失败: {}", e))?;
+
+    // Manually follow redirects to handle unencoded spaces in Location header
+    let response = if response.status().is_redirection() {
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("302 重定向但无 Location 头")?;
+
+        // Encode spaces and other unsafe chars in the redirect URL
+        let encoded_url = location.replace(' ', "%20");
+
+        client
+            .get(&encoded_url)
+            .header("Referer", REFERER)
+            .send()
+            .await
+            .map_err(|e| format!("重定向请求失败: {}", e))?
+    } else {
+        response
+    };
 
     let status = response.status();
     if !status.is_success() {
